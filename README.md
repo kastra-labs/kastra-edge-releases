@@ -54,14 +54,16 @@ automatically.
 
 ### Windows — Scoop (recommended)
 
-> **⚠️ If your policy has rules scoped `x-kastra-attr-tool eq "Bash"`, they do
-> not govern Windows agents.** Claude Code on Windows names its shell tool
-> `PowerShell`, so an `eq "Bash"` rule silently never matches there — nothing
-> fails, nothing warns, the decision record just says ALLOW. Before pointing a
-> Windows fleet at your existing policy, change those conditions to
-> `{"operator": "in", "value": "Bash,PowerShell"}`. Allowlist-shaped
-> conditions (`not_in` over known-safe tools) already catch PowerShell and
-> need no change.
+> **⚠️ Do not scope shell rules with `eq` on a tool name — the name is not
+> stable.** We have observed Claude Code on Windows report its shell tool as
+> `PowerShell` (2.1.239) and as `Bash` (2.1.246) — the same agent, the same
+> OS, seven patch releases apart, with no announcement. Whichever single name
+> you pick, an `eq` rule silently never matches when it changes: nothing
+> fails, nothing warns, the decision record just says ALLOW.
+>
+> Use `{"operator": "in", "value": "Bash,PowerShell"}`, which covers both
+> observed names. Allowlist-shaped conditions (`not_in` over known-safe tools)
+> are unaffected and need no change.
 
 ```powershell
 scoop install git    # scoop requires git for third-party buckets
@@ -140,9 +142,12 @@ existing policy):
 - **Cursor and Codex integration is untested on Windows.** The installers
   write the config, but hook execution has not been validated there — only
   Claude Code has (end-to-end, on arm64).
-- **Windows amd64 is cross-compiled but untested on real amd64 hardware.**
-  The validation machine is arm64; both architectures build from the same
-  source, but that is a statement about the build, not about the hardware.
+- **Windows amd64 is validated on real hardware** (Windows 11 amd64,
+  2026-08-26). Verified from the decision record rather than from command
+  output — hooks fail open, so a silent no-op looks exactly like success:
+  `login` → `install-hooks` → `doctor` → a governed Claude Code call produced
+  hash-chained `user_prompt_submit` / `pre_tool` / `post_tool` decisions for an
+  amd64 Windows device. arm64 was validated separately on 2026-08-22.
 - **No desktop app.** Approvals (HOLDs) are resolved from the
   [console](https://app.kastra.ai) instead of a native notification — the same
   path a macOS user without the app uses. Hook governance itself does not
