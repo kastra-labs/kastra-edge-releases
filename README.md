@@ -15,7 +15,7 @@ Two release channels, plus one rolling pointer:
 | Channel | Tag pattern | Contents |
 |---|---|---|
 | **CLI** | `cli-v*` | `kastra` (control-plane CLI) and the edge clients: `kastrahook`, `kastra-edge`, `kastra-mcp`, `kastra-mcp-gateway` |
-| **Desktop app** | `desktop-v*` | Kastra Edge for macOS (`.dmg`), plus the updater artifacts (`.app.tar.gz` + `.sig`) |
+| **Desktop app** | `desktop-v*` | macOS (`.dmg`) and Windows (`-setup.exe`) installers, updater artifacts and signatures |
 | **Updater feed** | `desktop-latest` | Rolling release holding `latest.json`, which installed desktop apps poll for over-the-air updates |
 
 > **Why every CLI release is marked "Pre-release":** it's deliberate and does
@@ -29,14 +29,10 @@ Two release channels, plus one rolling pointer:
 | Artifact | macOS | Linux | Windows |
 |---|---|---|---|
 | `kastra` (control-plane CLI) | arm64 + amd64 | arm64 + amd64 | arm64 + amd64 (zip) |
-| Edge clients (`kastra-edge`, `kastrahook`, `kastra-mcp`, `kastra-mcp-gateway`) | arm64 + amd64 | — | arm64 + amd64 (zip) |
-| Desktop app | arm64 | — | — |
+| Edge clients (`kastra-edge`, `kastrahook`, `kastra-mcp`, `kastra-mcp-gateway`) | arm64 + amd64 | arm64 + amd64 (tar.gz) | arm64 + amd64 (zip) |
+| Desktop app | arm64 | — | x64 installer (emulated on ARM64) |
 
-The Linux gap for the edge clients is **unbuilt, not decided**: they govern
-desktop coding agents, and demand has led with macOS and Windows. The
-control-plane `kastra` CLI ships for Linux because that's what runs on servers
-and in CI. If you need the edge clients on Linux, tell us —
-support@kastra.ai — it's a build matrix entry, not an architectural problem.
+Check the assets on the exact tag you intend to install. Older releases may cover fewer platforms. See [platform support](https://docs.kastra.ai/start/platform-support) for agent compatibility.
 
 ## Install
 
@@ -52,18 +48,15 @@ Upgrade with `brew upgrade`. The formulae live in
 pin the SHA-256 of every artifact, so Homebrew verifies each download
 automatically.
 
+### Linux — Edge archive
+
+Choose `kastra-edge-bundle-linux-amd64.tar.gz` (x86_64) or `kastra-edge-bundle-linux-arm64.tar.gz` (aarch64) from a `cli-v*` release, for example [0.14.2](../../releases/tag/cli-v0.14.2). Check the archive with `sha256sum` before extraction. Compare with a trusted digest for that exact release. The adjacent `.sha256` detects corruption but does not independently authenticate the archive.
+
+Extract into a new private directory and install the four Edge executables in a user-owned directory on `PATH`. Hooks do not need a desktop app or packaged daemon. The `kastra` operator CLI is a separate download.
+
 ### Windows — Scoop (recommended)
 
-> **⚠️ Do not scope shell rules with `eq` on a tool name — the name is not
-> stable.** We have observed Claude Code on Windows report its shell tool as
-> `PowerShell` (2.1.239) and as `Bash` (2.1.246) — the same agent, the same
-> OS, seven patch releases apart, with no announcement. Whichever single name
-> you pick, an `eq` rule silently never matches when it changes: nothing
-> fails, nothing warns, the decision record just says ALLOW.
->
-> Use `{"operator": "in", "value": "Bash,PowerShell"}`, which covers both
-> observed names. Allowlist-shaped conditions (`not_in` over known-safe tools)
-> are unaffected and need no change.
+Current hooks normalize the Windows shell tool name to `Bash`. Older hooks may report `PowerShell`. Check the tool name in Activity when upgrading a mixed fleet.
 
 ```powershell
 scoop install git    # scoop requires git for third-party buckets
@@ -82,17 +75,16 @@ Grab assets from the [releases page](../../releases). Binaries are
 statically-linked Go executables — extract, place on your `PATH`, run. There is
 no self-update on this path; re-download to upgrade.
 
-### Desktop app (macOS)
+### Desktop app (macOS and Windows)
 
-Download the `.dmg` from the newest `desktop-v*` release. The app updates
-itself over the air after that; you install a `.dmg` once.
+Choose the Apple silicon `.dmg` or Windows x64 `-setup.exe` from a `desktop-v*` release, for example [0.1.74](../../releases/tag/desktop-v0.1.74). Use the installer for first setup. The app checks for signed updates thereafter.
 
 ## Verifying a download
 
 **If you installed via Homebrew or Scoop, verification already happened** —
 both refuse an artifact whose SHA-256 doesn't match the pinned hash.
 
-**For a direct download**, compare against the hash pinned in the package
+**For a direct macOS or Windows CLI download**, compare against the hash pinned in the package
 manifests, which are the public record of what CI built:
 
 ```bash
@@ -111,8 +103,7 @@ The manifests are rendered by the same CI run that computes the hashes, and the
 release fails if any hash is missing or malformed — a manifest is never
 published with an empty or partial hash.
 
-There is currently no consolidated `SHA256SUMS` asset on the releases
-themselves; the manifests above are the source of record.
+For Linux Edge archives, follow the [Linux verification steps](#linux--edge-archive) above.
 
 ### Code signing and notarization — current state, honestly
 
@@ -120,7 +111,8 @@ themselves; the manifests above are the source of record.
 |---|---|
 | **Desktop app (macOS)** | Signed with an Apple Developer ID, hardened runtime, **notarized and stapled**. Gatekeeper opens it normally. OTA updates are additionally signature-verified by the updater (the `.sig` next to each updater artifact). |
 | **CLI binaries (macOS)** | **Not signed, not notarized.** Gatekeeper will block the first run of a downloaded binary: right-click → Open → Open once, or `xattr -d com.apple.quarantine <binary>`. Homebrew installs usually avoid the prompt. |
-| **CLI binaries (Windows)** | **Not signed.** SmartScreen will warn on first run ("More info" → "Run anyway"). Code signing is planned work, not a promise with a date. |
+| **Desktop app (Windows)** | The x64 installer and bundled CLIs are signed by Kastra Labs Inc. |
+| **Standalone CLI archives (Windows)** | Unsigned. Verify the archive against the Scoop manifest for the same release. |
 | **CLI binaries (Linux)** | Unsigned, as is conventional; verify the SHA-256 as above. |
 
 We list this rather than hide it: an unsigned binary asks you to trust the
@@ -129,41 +121,22 @@ seconds.
 
 ## Windows: known gaps
 
-The Windows CLI port is real but younger than the macOS one. Differences you
-will actually notice, tracked openly rather than discovered the hard way
-(the rule-vocabulary warning above is the most important one — it's placed
-with the install instructions so it's read before a fleet is pointed at an
-existing policy):
+For Windows installations, check the following before rollout:
 
 - **`kastra-edge scan` warns when it cannot read a surface — take those
   warnings seriously.** Earlier builds could report "no history found" over a
   surface they never read; this release fixes that (verified on Windows
   hardware), so a clean result with no warnings is now meaningful.
-- **Cursor and Codex integration is untested on Windows.** The installers
-  write the config, but hook execution has not been validated there — only
-  Claude Code has (end-to-end, on arm64).
+- **Cursor and Codex:** confirm hook compatibility for your host version with Kastra. Managed model sessions are disabled on Windows.
 - **Windows amd64 is validated on real hardware** (Windows 11 amd64,
   2026-08-26). Verified from the decision record rather than from command
   output — hooks fail open, so a silent no-op looks exactly like success:
   `login` → `install-hooks` → `doctor` → a governed Claude Code call produced
   hash-chained `user_prompt_submit` / `pre_tool` / `post_tool` decisions for an
   amd64 Windows device. arm64 was validated separately on 2026-08-22.
-- **No desktop app.** Approvals (HOLDs) are resolved from the
-  [console](https://app.kastra.ai) instead of a native notification — the same
-  path a macOS user without the app uses. Hook governance itself does not
-  depend on the app.
-- **Daemon commands refuse.** `install-daemon`, `uninstall-daemon`,
-  `daemon-status`, `restart-daemon`, and `sync-binaries` are macOS-only today.
-  Each refuses with a reason and an alternative rather than half-working.
-  These manage the desktop app's background daemon, which doesn't exist on
-  Windows yet — governance does not need them.
-- **Credential file protection is weaker than on macOS.** `kastra-edge login`
-  stores a bearer credential at `%USERPROFILE%\.kastra\config.toml`. On macOS
-  it's `0600`; on Windows it inherits your user profile's ACL — not readable
-  by other unprivileged users, but a real downgrade. DPAPI/DACL hardening is
-  follow-up work. The same applies to credential-bearing agent configs the
-  installers write.
-- **Unsigned** — see the table above.
+- **Hooks work without the desktop app.** Review HOLDs in the [console](https://app.kastra.ai). Check `kastra-edge help` for the commands available on your platform.
+- **Daemon commands** use a per-user Windows Scheduled Task. `sync-binaries` remains macOS-only.
+- **Credential files:** current Edge builds set an owner-only access list on Windows, including `%USERPROFILE%\.kastra\config.toml`.
 
 ## Support
 
